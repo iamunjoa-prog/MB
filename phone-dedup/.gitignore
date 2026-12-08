@@ -1,0 +1,15 @@
+# 고객 파일·결과 파일이 저장소에 올라가지 않도록 차단
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.txt
+!requirements.txt
+
+# 빌드·실행 부산물
+node_modules/
+package.json
+package-lock.json
+__pycache__/
+*.pyc
+.venv/
