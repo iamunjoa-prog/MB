@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wpFYRGdsjT01ljEl1/79ySlIob0ilGCutiTBf31j7ZE=' 'sha256-NzjMkSxhkK/Vari2fqwzgvOPGbHFQA2Q24EfJuNX4w4='; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wpFYRGdsjT01ljEl1/79ySlIob0ilGCutiTBf31j7ZE=' 'sha256-u/X8XsmkxVbMGKfndJvS9r2w7nUfEnM/3NeNDWyhhS4='; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>휴대폰번호 추출·중복 제거</title>
@@ -54,6 +54,8 @@
   .stat.main { border-color: var(--accent); background: var(--accent-weak); }
   .stat.main .v { color: var(--accent); }
   .stat.bad .v { color: var(--err); }
+  .stat.good .v { color: var(--ok); }
+  .stat.warn .v { color: var(--warn); }
   .parts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -141,6 +143,26 @@
     </div>
 
     <div class="card">
+      <h2>4. 이전 결과 파일 대조 <span style="font-weight:400;color:var(--muted);font-size:13px">(선택)</span></h2>
+      <p class="hint" style="margin-top:-4px">예전에 이 도구로 받은 결과 파일(xlsx·csv·txt, 분할 파일 전부)을 넣으면, 결과의 번호 하나하나가 위에서 분석한 원본 파일 어디에서 왔는지 확인합니다. 결과 파일은 A열을 읽습니다.</p>
+      <div class="drop" id="cmpDrop" tabindex="0" role="button" aria-label="결과 파일 선택" style="padding:18px 16px">
+        <strong>결과 파일을 끌어다 놓거나 클릭해서 선택</strong>
+      </div>
+      <input type="file" id="cmpInput" multiple accept=".xlsx,.xls,.csv,.txt" class="hidden">
+      <ul class="filelist" id="cmpList"></ul>
+      <div class="actions">
+        <button class="primary" id="btnCmp" disabled>대조 시작</button>
+        <span class="status" id="cmpStatus"></span>
+      </div>
+      <div id="cmpResults" class="hidden" style="margin-top:14px">
+        <div class="stats" id="cmpStats"></div>
+        <p class="hint" id="cmpMsg"></p>
+        <div class="actions"><button id="btnCmpList">대조 결과 목록 받기</button></div>
+        <p class="hint"><b>확인 필요</b>: 원본에 있긴 하지만 010 10자리·더미 번호이거나, ⚠ 경고가 뜬 시트(휴대폰 열이 아닐 수 있음)에서만 나온 번호입니다. 발송 전에 빼거나 확인하세요.<br><b>변환 후 일치</b>: +82 국가번호를 바꾸거나 "(본인)" 같은 글자를 지워야 원본과 맞는 번호로, 보통은 정상입니다(엑셀 숫자 셀의 앞자리 0 복원은 '원본 그대로'로 봅니다).<br>목록에는 원본 파일·시트·행·원본값이 함께 나오며, 위험한 항목부터 정렬됩니다.</p>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>파일 · 시트별 상세</h2>
       <div class="tablebox">
         <table>
@@ -212,12 +234,12 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     else if (d.indexOf('82') === 0) { d = d.slice(2); fix.push('국가번호 변환'); }   // +82 10-... / 82 010-...
     if (NO_ZERO_RE.test(d)) { d = '0' + d; fix.push('앞자리 0 복원'); }              // 1012345678 -> 01012345678
     if (MOBILE_RE.test(d)) {
-      if (strict) {
-        if (d.indexOf('010') === 0 && d.length !== 11) return { ok: false, reason: '010 번호인데 10자리(숫자 누락 의심)' };
-        if (/^(\d)\1+$/.test(d.slice(3)) || d.slice(3) === '12345678' || d.slice(3) === '1234567')
-          return { ok: false, reason: '임의·더미 번호 의심' };
-      }
-      return { ok: true, num: d, fix: fix.join(', ') };
+      var suspect = '';
+      if (d.indexOf('010') === 0 && d.length !== 11) suspect = '010 번호인데 10자리(숫자 누락 의심)';
+      else if (/^(\d)\1+$/.test(d.slice(3)) || d.slice(3) === '12345678' || d.slice(3) === '1234567') suspect = '임의·더미 번호 의심';
+      // 엄격 검사가 켜져 있으면 의심 번호는 오류로 돌리되, 대조 기능을 위해 번호(looseNum)는 함께 돌려준다.
+      if (strict && suspect) return { ok: false, reason: suspect, looseNum: d, fix: fix.join(', '), isNum: typeof v === 'number' };
+      return { ok: true, num: d, fix: fix.join(', '), suspect: suspect, isNum: typeof v === 'number' };
     }
     if (d.length < 10 || d.length > 11) return { ok: false, reason: '자릿수 오류(' + d.length + '자리)' };
     return { ok: false, reason: '휴대폰 번호 아님(앞자리 ' + d.slice(0, 3) + ')' };
@@ -286,6 +308,16 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var invalid = [];
     var fixes = [], fixCount = 0, FIX_KEEP = 300000;   // 보정 내역은 메모리 보호를 위해 30만 건까지만 목록으로 보관
     var strict = $('optStrict').checked;
+    // 결과 대조용: 형식상 번호로 읽힌 모든 값(loose), 한 번이라도 원본 그대로 나온 번호(clean),
+    // 그렇지 않은 번호의 출처(amb: [파일, 시트, 행, 원본값, 사유, 단계]). 단계 1=변환 후 일치, 2=확인 필요.
+    // 같은 번호가 여러 번 나오면 가장 믿을 만한 출처(0 > 1 > 2)를 남긴다. 메모리를 아끼려고 번호는 숫자 키로 저장.
+    var loose = new Set(), clean = new Set(), amb = new Map();
+    function note(key, level, info) {
+      if (level === 0) { clean.add(key); amb.delete(key); return; }
+      if (clean.has(key)) return;
+      var cur = amb.get(key);
+      if (!cur || cur[5] > level) amb.set(key, info.concat([level]));
+    }
     var report = [];
     var totals = { valid: 0, invalid: 0, blank: 0, fixed: 0, sheets: 0, filesOk: 0, filesErr: 0 };
     var colName = $('optCol').value.trim().toUpperCase();
@@ -324,11 +356,19 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         var colLetter = XLSX.utils.encode_col(col);
         var hc = startRow >= 2 ? ws[colLetter + (startRow - 1)] : null;   // 시작 행 바로 위 = 열 제목
         st.header = hc && hc.v !== undefined && hc.v !== null ? String(hc.v).trim() : '';
-        var pendingBlank = 0, lastFilled = -1;
+        var pendingBlank = 0, lastFilled = -1, buf = [];   // 시트 경고 여부는 시트 끝에서 정해지므로 잠시 모아 둔다
         for (var r = r0; r <= lastRow; r++) {
           var res = normalize(ws[colLetter + (r + 1)], strict);
           if (res.blank) { pendingBlank++; continue; }
           st.blank += pendingBlank; pendingBlank = 0; lastFilled = r;
+          var ln = res.ok ? res.num : res.looseNum;
+          if (ln) {
+            var key = +ln;
+            loose.add(key);
+            var sus = res.suspect || (res.looseNum ? res.reason : '');
+            if (sus) note(key, 2, [file.name, sname, r + 1, String(ws[colLetter + (r + 1)].v), sus]);
+            else buf.push(key, r + 1, changedFix(res.fix, res.isNum));
+          }
           if (res.ok) {
             st.valid++;
             if (!seen.has(res.num)) { seen.add(res.num); st.newUnique++; }
@@ -344,17 +384,26 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         }
         st.range = lastFilled >= 0 ? colLetter + startRow + ' ~ ' + colLetter + (lastFilled + 1) : '데이터 없음';
         totals.valid += st.valid; totals.invalid += st.invalid; totals.blank += st.blank; totals.fixed += st.fixed;
+        var sw = sheetWarning(st, startRow);
+        for (var k = 0; k < buf.length; k += 3) {
+          var lvl = sw ? 2 : (buf[k + 2] ? 1 : 0);
+          note(buf[k], lvl, lvl ? [file.name, sname, buf[k + 1], String(ws[colLetter + buf[k + 1]].v),
+                                   sw ? '경고 시트에서 나온 번호: ' + sw : '원본과 다름(' + buf[k + 2] + ')'] : null);
+        }
+        buf = null;
         wb.Sheets[sname] = null;
       }
       wb = null;
     }
 
     result = { unique: Array.from(seen), invalid: invalid, fixes: fixes, fixCount: fixCount, report: report, totals: totals,
+               loose: loose, clean: clean, amb: amb,
                settings: { col: colName, startRow: startRow, strict: strict } };
     seen = null;
     setProgress(1, '');
     busy = false; setUiBusy(false);
     $('progress').style.display = 'none';
+    cmpResult = null; renderCmp();
     $('status').textContent = '분석 완료: 파일 ' + files.length + '개 (실패 ' + totals.filesErr + '개), 시트 ' + totals.sheets + '개';
     render();
   }
@@ -385,7 +434,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       rows.push('<tr class="file"><td>📄 ' + esc(f.name) + ' <span style="font-weight:400;color:var(--muted)">(시트 ' + f.sheets.length + '개)</span></td><td></td><td></td>' +
         '<td class="n">' + fmtInt(s.v) + '</td><td class="n">' + fmtInt(s.i) + '</td><td class="n">' + fmtInt(s.b) + '</td><td class="n">' + fmtInt(s.f) + '</td><td class="n">' + fmtInt(s.n) + '</td></tr>');
       f.sheets.forEach(function (x) {
-        var w = sheetWarning(x);
+        var w = sheetWarning(x, result.settings.startRow);
         if (w) warns.push(f.name + ' › ' + x.name + ': ' + w);
         var hdr = result.settings.startRow >= 2 ? (x.header ? esc(x.header) : '<span style="color:var(--muted)">(비어 있음)</span>') : '-';
         rows.push('<tr' + (w ? ' class="warnrow"' : '') + '><td style="padding-left:26px">' + (w ? '⚠ ' : '') + esc(x.name) + '</td><td>' + hdr + '</td><td>' + esc(x.range) + '</td><td class="n">' + fmtInt(x.valid) +
@@ -408,15 +457,21 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 
   var PHONE_HEADER_RE = /휴대|핸드폰|폰|전화|연락|hp|h\.p|mobile|phone|tel|cell/i;
   // 엉뚱한 열(고객번호·계좌번호 등)을 읽고 있을 가능성이 있는 시트를 찾아낸다.
-  function sheetWarning(x) {
+  function sheetWarning(x, startRow) {
     var filled = x.valid + x.invalid;
     if (filled === 0) return '';
     var msgs = [];
-    if (result.settings.startRow >= 2 && !PHONE_HEADER_RE.test(x.header))
+    if (startRow >= 2 && !PHONE_HEADER_RE.test(x.header))
       msgs.push('열 제목이 "' + (x.header || '비어 있음') + '"입니다. 휴대폰번호 열이 맞는지 확인하세요');
     if (x.invalid / filled > 0.2)
       msgs.push('값의 ' + Math.round(x.invalid / filled * 100) + '%가 형식 오류입니다. 다른 열을 읽고 있을 수 있습니다');
     return msgs.join(' / ');
+  }
+
+  // 엑셀 숫자 셀의 앞자리 0 복원은 흔한 정상 상황이라 원본 그대로로 본다. 그 밖의 보정은 '변환 후 일치'.
+  function changedFix(fix, isNum) {
+    if (!fix || (fix === '앞자리 0 복원' && isNum)) return '';
+    return fix;
   }
 
   function getChunk() {
@@ -555,6 +610,122 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     save(buildFile(rows, fmt, '보정내역', [28, 16, 8, 22, 16, 30]), 'phone_fixed_' + stamp() + '.' + fmt, fmt);
   }
 
+  // ---------- 이전 결과 파일 대조 ----------
+  var cmpFiles = [], cmpResult = null, CMP_KEEP = 300000;
+
+  async function compare() {
+    if (!result) { alert('먼저 위에서 원본 고객 파일을 넣고 [분석 시작]을 눌러주세요.'); return; }
+    if (!cmpFiles.length || busy) return;
+    busy = true; setUiBusy(true); $('btnCmp').disabled = true;
+    var seenR = new Set(), list = [], c = { total: 0, uniq: 0, ok: 0, conv: 0, amb: 0, absent: 0, dup: 0, bad: 0, missing: 0, errors: [] };
+    for (var fi = 0; fi < cmpFiles.length; fi++) {
+      var file = cmpFiles[fi];
+      $('cmpStatus').textContent = '(' + (fi + 1) + '/' + cmpFiles.length + ') ' + file.name + ' 대조 중…';
+      await tick();
+      var wb;
+      try {
+        var buf = await readBuffer(file);
+        if (!checkSignature(file.name.replace(/\.txt$/i, '.csv'), buf)) throw new Error('');
+        wb = XLSX.read(buf, { type: 'array', raw: true, cellFormula: false, cellHTML: false, cellText: false, cellStyles: false, cellNF: false });
+      } catch (e) { c.errors.push(file.name + ': ' + friendlyError(e && e.message)); continue; }
+      wb.SheetNames.forEach(function (sname) {
+        var ws = wb.Sheets[sname];
+        if (!ws || !ws['!ref']) return;
+        var last = XLSX.utils.decode_range(ws['!ref']).e.r;
+        for (var r = 0; r <= last; r++) {
+          var cell = ws['A' + (r + 1)];
+          var res = normalize(cell, false);
+          if (res.blank) continue;
+          if (!res.ok) {
+            if (res.reason === '숫자 없음') continue;            // 머리글(휴대폰번호 등)
+            c.bad++;
+            if (list.length < CMP_KEEP) list.push(['결과 파일 값 이상', String(cell.v), file.name, sname, r + 1, '', '', '', '', res.reason]);
+            continue;
+          }
+          c.total++;
+          var key = +res.num;
+          if (seenR.has(key)) { c.dup++; continue; }
+          seenR.add(key); c.uniq++;
+          if (!result.loose.has(key)) {
+            c.absent++;
+            if (list.length < CMP_KEEP) list.push(['원본에 없음', res.num, file.name, sname, r + 1, '', '', '', '', '넣은 원본 파일 어디에도 없는 번호']);
+          } else if (!result.clean.has(key)) {
+            var o = result.amb.get(key) || ['', '', '', '', '변환을 거쳐서만 나온 번호', 1];
+            var label = o[5] === 2 ? '확인 필요' : '변환 후 일치';
+            if (o[5] === 2) c.amb++; else c.conv++;
+            if (list.length < CMP_KEEP) list.push([label, res.num, file.name, sname, r + 1, o[0], o[1], o[2], o[3], o[4]]);
+          } else c.ok++;
+        }
+        wb.Sheets[sname] = null;
+      });
+      wb = null;
+    }
+    // 원본에서 나온 최종 번호(현재 설정 기준) 중 결과 파일에 없는 것
+    for (var i = 0; i < result.unique.length; i++) {
+      if (!seenR.has(+result.unique[i])) {
+        c.missing++;
+        if (list.length < CMP_KEEP) list.push(['결과에서 빠짐', result.unique[i], '', '', '', '', '', '', '', '원본에는 있는데 결과 파일에 없는 번호']);
+      }
+    }
+    var order = { '원본에 없음': 0, '확인 필요': 1, '결과 파일 값 이상': 2, '결과에서 빠짐': 3, '변환 후 일치': 4 };
+    list.sort(function (a, b) { return order[a[0]] - order[b[0]]; });
+    c.list = list; c.truncated = list.length >= CMP_KEEP;
+    cmpResult = c;
+    busy = false; setUiBusy(false);
+    $('cmpStatus').textContent = '대조 완료';
+    renderCmp();
+  }
+
+  function renderCmp() {
+    var box = $('cmpResults');
+    $('btnCmp').disabled = busy || !cmpFiles.length || !result;
+    if (!cmpResult) { box.classList.add('hidden'); return; }
+    var c = cmpResult;
+    box.classList.remove('hidden');
+    var cards = [
+      ['원본 그대로', c.ok, '원본에 그대로 있던 번호', c.ok ? 'good' : ''],
+      ['변환 후 일치', c.conv, '국가번호·문자 제거 후 일치 (참고)', ''],
+      ['확인 필요', c.amb, '010 10자리·더미·경고 시트', c.amb ? 'warn' : ''],
+      ['원본에 없음', c.absent, '원본 어디에도 없음', c.absent ? 'bad' : ''],
+      ['결과에서 빠짐', c.missing, '원본엔 있는데 결과에 없음', c.missing ? 'warn' : '']
+    ];
+    $('cmpStats').innerHTML = cards.map(function (x) {
+      return '<div class="stat ' + x[3] + '"><div class="k">' + x[0] + '</div><div class="v">' + fmtInt(x[1]) + '</div><div class="d">' + x[2] + '</div></div>';
+    }).join('');
+    var msgs = ['결과 파일의 고유 번호 ' + fmtInt(c.uniq) + '개' + (c.dup ? ' (결과 파일끼리 겹친 번호 ' + fmtInt(c.dup) + '건)' : '') + '를 대조했습니다.'];
+    if (c.errors.length) msgs = msgs.concat(c.errors);
+    if (c.bad) msgs.push('결과 파일에 번호 형식이 아닌 값이 ' + fmtInt(c.bad) + '건 있습니다.');
+    if (!c.absent && !c.amb && !c.missing && !c.bad && !c.errors.length) msgs.push('✅ 결과 파일의 모든 번호가 원본에서 확인되었고, 확인이 필요한 번호와 빠진 번호가 없습니다.');
+    if (c.missing) msgs.push('결과에서 빠진 번호는 엄격 검사 설정이 결과를 만들 때와 다르거나, 분할 파일 일부를 넣지 않았을 때 생깁니다.');
+    $('cmpMsg').innerHTML = msgs.map(esc).join('<br>');
+    var n = c.list.length;
+    $('btnCmpList').disabled = n === 0;
+    $('btnCmpList').textContent = '대조 결과 목록 받기 (' + fmtInt(n) + '건' + (c.truncated ? ', 일부' : '') + ')';
+  }
+
+  function downloadCmp() {
+    if (!cmpResult || !cmpResult.list.length) return;
+    var fmt = getFmt();
+    var rows = [['구분', '번호', '결과 파일', '결과 시트', '결과 행', '원본 파일', '원본 시트', '원본 행', '원본값', '사유']].concat(cmpResult.list);
+    if (cmpResult.truncated) rows.push(['(목록은 30만 건까지만 저장합니다)', '', '', '', '', '', '', '', '', '']);
+    save(buildFile(rows, fmt, '대조결과', [14, 14, 26, 12, 8, 26, 14, 8, 22, 40]), 'phone_compare_' + stamp() + '.' + fmt, fmt);
+  }
+
+  function renderCmpFiles() {
+    $('cmpList').innerHTML = cmpFiles.map(function (f, i) {
+      return '<li><span>' + esc(f.name) + '<span class="size">' + fmtSize(f.size) + '</span></span><button class="link" data-rm="' + i + '">제거</button></li>';
+    }).join('');
+    renderCmp();
+  }
+
+  function addCmpFiles(list) {
+    Array.prototype.forEach.call(list, function (f) {
+      if (!/\.(xlsx|xls|csv|txt)$/i.test(f.name)) return;
+      if (!cmpFiles.some(function (x) { return x.name === f.name && x.size === f.size && x.lastModified === f.lastModified; })) cmpFiles.push(f);
+    });
+    cmpResult = null; renderCmpFiles();
+  }
+
   // ---------- UI 이벤트 ----------
   function setProgress(ratio, text) {
     $('progress').style.display = 'block';
@@ -607,7 +778,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   });
   $('btnRun').addEventListener('click', function () { analyze().catch(function (e) { busy = false; setUiBusy(false); alert('처리 중 오류: ' + e.message); }); });
   $('btnReset').addEventListener('click', function () {
-    files = []; result = null; renderFiles(); render();
+    files = []; result = null; cmpFiles = []; cmpResult = null; renderFiles(); render(); renderCmpFiles();
     $('status').textContent = ''; $('progress').style.display = 'none';
   });
   $('optCol').addEventListener('input', markStale);
@@ -621,6 +792,20 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   $('btnAll').addEventListener('click', function () { downloadAll().catch(function (e) { $('btnAll').disabled = false; alert('ZIP 생성 오류: ' + e.message); }); });
   $('btnInvalid').addEventListener('click', downloadInvalid);
   $('btnFixes').addEventListener('click', downloadFixes);
+  var cdrop = $('cmpDrop'), cinput = $('cmpInput');
+  cdrop.addEventListener('click', function () { cinput.click(); });
+  cdrop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cinput.click(); } });
+  cinput.addEventListener('change', function () { addCmpFiles(cinput.files); cinput.value = ''; });
+  ['dragenter', 'dragover'].forEach(function (ev) { cdrop.addEventListener(ev, function (e) { e.preventDefault(); cdrop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (ev) { cdrop.addEventListener(ev, function (e) { e.preventDefault(); cdrop.classList.remove('over'); }); });
+  cdrop.addEventListener('drop', function (e) { if (e.dataTransfer) addCmpFiles(e.dataTransfer.files); });
+  $('cmpList').addEventListener('click', function (e) {
+    var i = e.target.getAttribute('data-rm');
+    if (i === null || busy) return;
+    cmpFiles.splice(+i, 1); cmpResult = null; renderCmpFiles();
+  });
+  $('btnCmp').addEventListener('click', function () { compare().catch(function (e) { busy = false; setUiBusy(false); renderCmp(); alert('대조 중 오류: ' + e.message); }); });
+  $('btnCmpList').addEventListener('click', downloadCmp);
   $('optStrict').addEventListener('change', markStale);
 })();
 </script>
