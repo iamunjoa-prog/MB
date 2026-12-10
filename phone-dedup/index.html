@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wpFYRGdsjT01ljEl1/79ySlIob0ilGCutiTBf31j7ZE=' 'sha256-zPj/O1RzhQom9p+H9XQzM1z/eNN0OkGd/36NgKhqD8o='; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wpFYRGdsjT01ljEl1/79ySlIob0ilGCutiTBf31j7ZE=' 'sha256-NzjMkSxhkK/Vari2fqwzgvOPGbHFQA2Q24EfJuNX4w4='; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>휴대폰번호 추출·중복 제거</title>
@@ -63,6 +63,9 @@
   tr.file td { background: #fafbfc; font-weight: 600; }
   tr.ferr td { color: var(--err); }
   .tablebox { max-height: 460px; overflow: auto; border: 1px solid #eef1f4; border-radius: 7px; }
+  .warnbox { background: #fff4e5; border: 1px solid #f0c48a; color: #7a3e00; border-radius: var(--radius); padding: 12px 16px; margin-bottom: 16px; font-size: 13px; }
+  .warnbox ul { margin: 6px 0 0; padding-left: 18px; }
+  tr.warnrow td { background: #fff8ec; }
   .hidden { display: none !important; }
   @media (max-width: 800px) { .stats { grid-template-columns: repeat(2, 1fr); } }
 </style>
@@ -93,6 +96,7 @@
       <label class="field">시작 행
         <input type="number" id="optRow" value="2" min="1" step="1">
       </label>
+      <label class="check" style="padding-bottom:8px"><input type="checkbox" id="optStrict" checked> 엄격 검사 — 010은 11자리만 인정, 01000000000·01012345678 같은 더미 번호 제외</label>
     </div>
     <div class="actions">
       <button class="primary" id="btnRun" disabled>분석 시작</button>
@@ -103,6 +107,7 @@
   </div>
 
   <div id="results" class="hidden">
+    <div class="warnbox hidden" id="warnBox"></div>
     <div class="stats" id="stats"></div>
 
     <div class="card" style="margin-top:16px">
@@ -130,6 +135,7 @@
       <div class="actions">
         <button class="primary" id="btnAll">전체 한 번에 받기</button>
         <button id="btnInvalid">형식 오류 목록 받기</button>
+        <button id="btnFixes">보정 내역 받기</button>
       </div>
       <p class="hint" id="dlHint"></p>
     </div>
@@ -138,11 +144,11 @@
       <h2>파일 · 시트별 상세</h2>
       <div class="tablebox">
         <table>
-          <thead><tr><th>파일 / 시트</th><th>읽은 범위</th><th class="n">유효 번호</th><th class="n">형식 오류</th><th class="n">빈칸</th><th class="n">이 시트에서 처음 나온 번호</th></tr></thead>
+          <thead><tr><th>파일 / 시트</th><th>열 제목</th><th>읽은 범위</th><th class="n">유효 번호</th><th class="n">형식 오류</th><th class="n">빈칸</th><th class="n">보정</th><th class="n">처음 나온 번호</th></tr></thead>
           <tbody id="detail"></tbody>
         </table>
       </div>
-      <p class="hint">빈칸은 시작 행부터 그 시트에서 마지막으로 값이 있는 행까지 사이의 빈 셀만 셉니다. "처음 나온 번호"는 앞서 처리한 파일·시트에 없던 고유 번호 수입니다.</p>
+      <p class="hint">열 제목은 시작 행 바로 위 행의 값입니다. 휴대폰번호 열이 아닌 것 같으면 ⚠로 표시합니다. 보정은 국가번호 변환, 앞자리 0 복원, 숫자 외 문자 제거로 원본과 달라진 번호이며 [보정 내역 받기]로 원본과 대조할 수 있습니다.<br>빈칸은 시작 행부터 그 시트에서 마지막으로 값이 있는 행까지 사이의 빈 셀만 셉니다. "처음 나온 번호"는 앞서 처리한 파일·시트에 없던 고유 번호 수입니다.</p>
     </div>
   </div>
 </div>
@@ -182,8 +188,9 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   var NO_ZERO_RE = /^1[016789]\d{7,8}$/;   // 엑셀이 앞자리 0을 지운 형태
 
   // ---------- 번호 정규화 ----------
-  // 반환: {blank:true} | {ok:true, num:'010...'} | {ok:false, reason:'...'}
-  function normalize(cell) {
+  // 반환: {blank:true} | {ok:true, num:'010...', fix:'...'} | {ok:false, reason:'...'}
+  // fix: 원본과 결과가 달라진 이유(감사용). 하이픈·공백·괄호·점만 지운 경우는 보정으로 보지 않는다.
+  function normalize(cell, strict) {
     if (!cell || cell.t === 'z' || cell.v === undefined || cell.v === null) return { blank: true };
     var v = cell.v;
     if (cell.t === 'e') return { ok: false, reason: '엑셀 오류값' };
@@ -199,10 +206,19 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     if (s === '') return { blank: true };
     var d = s.replace(/\D/g, '');
     if (d === '') return { ok: false, reason: '숫자 없음' };
-    if (d.indexOf('0082') === 0) d = d.slice(4);       // 0082-10-...
-    else if (d.indexOf('82') === 0) d = d.slice(2);    // +82 10-... / 82 010-...
-    if (NO_ZERO_RE.test(d)) d = '0' + d;               // 1012345678 -> 01012345678
-    if (MOBILE_RE.test(d)) return { ok: true, num: d };
+    var fix = [];
+    if (/[^0-9\s\-.()+]/.test(s)) fix.push('숫자 외 문자 제거');
+    if (d.indexOf('0082') === 0) { d = d.slice(4); fix.push('국가번호 변환'); }      // 0082-10-...
+    else if (d.indexOf('82') === 0) { d = d.slice(2); fix.push('국가번호 변환'); }   // +82 10-... / 82 010-...
+    if (NO_ZERO_RE.test(d)) { d = '0' + d; fix.push('앞자리 0 복원'); }              // 1012345678 -> 01012345678
+    if (MOBILE_RE.test(d)) {
+      if (strict) {
+        if (d.indexOf('010') === 0 && d.length !== 11) return { ok: false, reason: '010 번호인데 10자리(숫자 누락 의심)' };
+        if (/^(\d)\1+$/.test(d.slice(3)) || d.slice(3) === '12345678' || d.slice(3) === '1234567')
+          return { ok: false, reason: '임의·더미 번호 의심' };
+      }
+      return { ok: true, num: d, fix: fix.join(', ') };
+    }
     if (d.length < 10 || d.length > 11) return { ok: false, reason: '자릿수 오류(' + d.length + '자리)' };
     return { ok: false, reason: '휴대폰 번호 아님(앞자리 ' + d.slice(0, 3) + ')' };
   }
@@ -268,8 +284,10 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     busy = true; setUiBusy(true);
     var seen = new Set();
     var invalid = [];
+    var fixes = [], fixCount = 0, FIX_KEEP = 300000;   // 보정 내역은 메모리 보호를 위해 30만 건까지만 목록으로 보관
+    var strict = $('optStrict').checked;
     var report = [];
-    var totals = { valid: 0, invalid: 0, blank: 0, sheets: 0, filesOk: 0, filesErr: 0 };
+    var totals = { valid: 0, invalid: 0, blank: 0, fixed: 0, sheets: 0, filesOk: 0, filesErr: 0 };
     var colName = $('optCol').value.trim().toUpperCase();
 
     for (var fi = 0; fi < files.length; fi++) {
@@ -295,7 +313,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       for (var si = 0; si < wb.SheetNames.length; si++) {
         var sname = wb.SheetNames[si];
         var ws = wb.Sheets[sname];
-        var st = { name: sname, range: '-', valid: 0, invalid: 0, blank: 0, newUnique: 0 };
+        var st = { name: sname, range: '-', header: '', valid: 0, invalid: 0, blank: 0, fixed: 0, newUnique: 0 };
         entry.sheets.push(st);
         totals.sheets++;
         if (!ws || !ws['!ref']) continue;
@@ -304,14 +322,20 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         var r0 = startRow - 1;
         if (r0 > lastRow || col < rng.s.c || col > rng.e.c) { st.range = '데이터 없음'; continue; }
         var colLetter = XLSX.utils.encode_col(col);
+        var hc = startRow >= 2 ? ws[colLetter + (startRow - 1)] : null;   // 시작 행 바로 위 = 열 제목
+        st.header = hc && hc.v !== undefined && hc.v !== null ? String(hc.v).trim() : '';
         var pendingBlank = 0, lastFilled = -1;
         for (var r = r0; r <= lastRow; r++) {
-          var res = normalize(ws[colLetter + (r + 1)]);
+          var res = normalize(ws[colLetter + (r + 1)], strict);
           if (res.blank) { pendingBlank++; continue; }
           st.blank += pendingBlank; pendingBlank = 0; lastFilled = r;
           if (res.ok) {
             st.valid++;
             if (!seen.has(res.num)) { seen.add(res.num); st.newUnique++; }
+            if (res.fix) {
+              st.fixed++; fixCount++;
+              if (fixes.length < FIX_KEEP) fixes.push([file.name, sname, r + 1, String(ws[colLetter + (r + 1)].v), res.num, res.fix]);
+            }
           } else {
             st.invalid++;
             var c = ws[colLetter + (r + 1)];
@@ -319,14 +343,14 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
           }
         }
         st.range = lastFilled >= 0 ? colLetter + startRow + ' ~ ' + colLetter + (lastFilled + 1) : '데이터 없음';
-        totals.valid += st.valid; totals.invalid += st.invalid; totals.blank += st.blank;
+        totals.valid += st.valid; totals.invalid += st.invalid; totals.blank += st.blank; totals.fixed += st.fixed;
         wb.Sheets[sname] = null;
       }
       wb = null;
     }
 
-    result = { unique: Array.from(seen), invalid: invalid, report: report, totals: totals,
-               settings: { col: colName, startRow: startRow } };
+    result = { unique: Array.from(seen), invalid: invalid, fixes: fixes, fixCount: fixCount, report: report, totals: totals,
+               settings: { col: colName, startRow: startRow, strict: strict } };
     seen = null;
     setProgress(1, '');
     busy = false; setUiBusy(false);
@@ -341,7 +365,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var t = result.totals, uniq = result.unique.length;
     $('results').classList.remove('hidden');
     var cards = [
-      ['전체 수량', t.valid, '형식이 올바른 번호 (중복 포함)', ''],
+      ['전체 수량', t.valid, '형식이 올바른 번호 (중복 포함)' + (t.fixed ? ' · 이 중 보정 ' + fmtInt(t.fixed) + '건' : ''), ''],
       ['중복 수량', t.valid - uniq, '전체 − 고유', ''],
       ['중복 제거 후', uniq, '고유 번호 수', 'main'],
       ['형식 오류', t.invalid, '휴대폰 형식이 아닌 값', t.invalid ? 'bad' : ''],
@@ -351,24 +375,48 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       return '<div class="stat ' + c[3] + '"><div class="k">' + c[0] + '</div><div class="v">' + fmtInt(c[1]) + '</div><div class="d">' + c[2] + '</div></div>';
     }).join('');
 
-    var rows = [];
+    var rows = [], warns = [];
     result.report.forEach(function (f) {
       if (f.error) {
-        rows.push('<tr class="file ferr"><td colspan="6">⚠ ' + esc(f.name) + ' — ' + esc(f.error) + '</td></tr>');
+        rows.push('<tr class="file ferr"><td colspan="8">⚠ ' + esc(f.name) + ' — ' + esc(f.error) + '</td></tr>');
         return;
       }
-      var s = f.sheets.reduce(function (a, x) { a.v += x.valid; a.i += x.invalid; a.b += x.blank; a.n += x.newUnique; return a; }, { v: 0, i: 0, b: 0, n: 0 });
-      rows.push('<tr class="file"><td>📄 ' + esc(f.name) + ' <span style="font-weight:400;color:var(--muted)">(시트 ' + f.sheets.length + '개)</span></td><td></td>' +
-        '<td class="n">' + fmtInt(s.v) + '</td><td class="n">' + fmtInt(s.i) + '</td><td class="n">' + fmtInt(s.b) + '</td><td class="n">' + fmtInt(s.n) + '</td></tr>');
+      var s = f.sheets.reduce(function (a, x) { a.v += x.valid; a.i += x.invalid; a.b += x.blank; a.f += x.fixed; a.n += x.newUnique; return a; }, { v: 0, i: 0, b: 0, f: 0, n: 0 });
+      rows.push('<tr class="file"><td>📄 ' + esc(f.name) + ' <span style="font-weight:400;color:var(--muted)">(시트 ' + f.sheets.length + '개)</span></td><td></td><td></td>' +
+        '<td class="n">' + fmtInt(s.v) + '</td><td class="n">' + fmtInt(s.i) + '</td><td class="n">' + fmtInt(s.b) + '</td><td class="n">' + fmtInt(s.f) + '</td><td class="n">' + fmtInt(s.n) + '</td></tr>');
       f.sheets.forEach(function (x) {
-        rows.push('<tr><td style="padding-left:26px">' + esc(x.name) + '</td><td>' + esc(x.range) + '</td><td class="n">' + fmtInt(x.valid) +
-          '</td><td class="n">' + fmtInt(x.invalid) + '</td><td class="n">' + fmtInt(x.blank) + '</td><td class="n">' + fmtInt(x.newUnique) + '</td></tr>');
+        var w = sheetWarning(x);
+        if (w) warns.push(f.name + ' › ' + x.name + ': ' + w);
+        var hdr = result.settings.startRow >= 2 ? (x.header ? esc(x.header) : '<span style="color:var(--muted)">(비어 있음)</span>') : '-';
+        rows.push('<tr' + (w ? ' class="warnrow"' : '') + '><td style="padding-left:26px">' + (w ? '⚠ ' : '') + esc(x.name) + '</td><td>' + hdr + '</td><td>' + esc(x.range) + '</td><td class="n">' + fmtInt(x.valid) +
+          '</td><td class="n">' + fmtInt(x.invalid) + '</td><td class="n">' + fmtInt(x.blank) + '</td><td class="n">' + fmtInt(x.fixed) + '</td><td class="n">' + fmtInt(x.newUnique) + '</td></tr>');
       });
     });
     $('detail').innerHTML = rows.join('');
+    var failed = result.report.filter(function (f) { return f.error; }).map(function (f) { return f.name + ': 파일을 열지 못해 집계에서 빠졌습니다'; });
+    warns = failed.concat(warns);
+    $('warnBox').classList.toggle('hidden', warns.length === 0);
+    $('warnBox').innerHTML = '<b>⚠ 발송 전에 꼭 확인하세요 (' + warns.length + '건)</b><ul>' +
+      warns.slice(0, 50).map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') +
+      (warns.length > 50 ? '<li>… 외 ' + (warns.length - 50) + '건 (아래 상세 표의 ⚠ 표시 참고)</li>' : '') + '</ul>';
+    $('btnFixes').disabled = result.fixCount === 0;
+    $('btnFixes').textContent = '보정 내역 받기 (' + fmtInt(result.fixCount) + '건)';
     $('btnInvalid').disabled = result.invalid.length === 0;
     $('btnInvalid').textContent = '형식 오류 목록 받기 (' + fmtInt(result.invalid.length) + '건)';
     renderParts();
+  }
+
+  var PHONE_HEADER_RE = /휴대|핸드폰|폰|전화|연락|hp|h\.p|mobile|phone|tel|cell/i;
+  // 엉뚱한 열(고객번호·계좌번호 등)을 읽고 있을 가능성이 있는 시트를 찾아낸다.
+  function sheetWarning(x) {
+    var filled = x.valid + x.invalid;
+    if (filled === 0) return '';
+    var msgs = [];
+    if (result.settings.startRow >= 2 && !PHONE_HEADER_RE.test(x.header))
+      msgs.push('열 제목이 "' + (x.header || '비어 있음') + '"입니다. 휴대폰번호 열이 맞는지 확인하세요');
+    if (x.invalid / filled > 0.2)
+      msgs.push('값의 ' + Math.round(x.invalid / filled * 100) + '%가 형식 오류입니다. 다른 열을 읽고 있을 수 있습니다');
+    return msgs.join(' / ');
   }
 
   function getChunk() {
@@ -498,6 +546,15 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     save(buildFile(rows, fmt, '형식오류', [28, 16, 8, 22, 26]), 'phone_invalid_' + stamp() + '.' + fmt, fmt);
   }
 
+  function downloadFixes() {
+    if (!result || !result.fixCount) return;
+    var fmt = getFmt();
+    var rows = [['파일명', '시트명', '행', '원본값', '결과 번호', '보정 내용']].concat(result.fixes);
+    if (result.fixCount > result.fixes.length)
+      rows.push(['(이하 ' + fmtInt(result.fixCount - result.fixes.length) + '건 생략: 목록은 30만 건까지만 저장합니다)', '', '', '', '', '']);
+    save(buildFile(rows, fmt, '보정내역', [28, 16, 8, 22, 16, 30]), 'phone_fixed_' + stamp() + '.' + fmt, fmt);
+  }
+
   // ---------- UI 이벤트 ----------
   function setProgress(ratio, text) {
     $('progress').style.display = 'block';
@@ -563,6 +620,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   });
   $('btnAll').addEventListener('click', function () { downloadAll().catch(function (e) { $('btnAll').disabled = false; alert('ZIP 생성 오류: ' + e.message); }); });
   $('btnInvalid').addEventListener('click', downloadInvalid);
+  $('btnFixes').addEventListener('click', downloadFixes);
+  $('optStrict').addEventListener('change', markStale);
 })();
 </script>
 </body>
