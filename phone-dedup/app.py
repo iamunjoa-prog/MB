@@ -5,7 +5,7 @@
 """
 import os
 
-from flask import Flask, Response, send_file
+from flask import Flask, Response, abort, send_file
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX_PATH = os.path.join(BASE_DIR, "index.html")
@@ -34,14 +34,27 @@ def security_headers(resp: Response) -> Response:
     return resp
 
 
-@app.get("/")
-def index():
-    return send_file(INDEX_PATH, mimetype="text/html")
+def _last_segment(path: str) -> str:
+    return path.rstrip("/").rsplit("/", 1)[-1]
 
 
 @app.get("/health")
 def health():
     return Response("ok", mimetype="text/plain")
+
+
+# 사내 서버가 앱을 하위 경로(예: /apps/phone-dedup/)에 붙이거나 /index.html 로 열어도
+# 화면이 나오도록, 확장자가 없는 경로와 .html 경로는 모두 index.html 을 돌려준다.
+# 그 밖의 파일(app.py, .gitignore 등)은 404. 서버 폴더의 파일은 어떤 경우에도 내보내지 않는다.
+@app.get("/", defaults={"path": ""})
+@app.get("/<path:path>")
+def index(path: str):
+    last = _last_segment(path)
+    if last == "health":                      # 하위 경로에 붙은 상태 확인(/apps/x/health)
+        return health()
+    if "." in last and not last.lower().endswith(".html"):
+        abort(404)
+    return send_file(INDEX_PATH, mimetype="text/html")
 
 
 if __name__ == "__main__":
